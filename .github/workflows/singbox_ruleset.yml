@@ -2,9 +2,10 @@ name: "Build RuleSet"
 
 on:
   schedule:
-    - cron: "0 20 * * *"
+    # 北京时间 03:37. 避开整点, GitHub 整点的定时任务排队最久
+    - cron: "37 19 * * *"
   workflow_dispatch:
-  # 改了生成脚本推上来就重新生成一次, 不用等第二天 (工作流自己的强推用的是 GITHUB_TOKEN, 不会再触发)
+  # 改了生成脚本推上来就重新生成一次, 不用等第二天 (工作流自己的推送用的是 GITHUB_TOKEN, 不会再触发)
   push:
     branches: [main]
     paths:
@@ -53,21 +54,33 @@ jobs:
         run: |
             bash compile.sh
       - name: "Commit and push"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # 在现有历史上追加提交 (不再删掉 .git 强推), 你的提交和规则的变化记录都会保留.
+        # checkout 默认带着 GITHUB_TOKEN 的推送权限, 浅克隆也能在上面提交、rebase、推送
+        id: commit
         run: |
             set -Eeuo pipefail
-            rm -rf .git
-            git config --global init.defaultBranch main
-            git init
             git config user.name 'github-actions[bot]'
-            git config user.email 'github-actions[bot]@users.noreply.github.com'
-            git add .
-            git commit --allow-empty-message --no-edit
-            git remote add origin https://github-action:$GITHUB_TOKEN@github.com/${{ github.repository }}.git
-            git push origin main --force
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            # 只提交生成结果, 跟上次一样就不提交
+            git add -A rule
+            if git diff --cached --quiet; then
+              echo "rule-set unchanged, nothing to commit"
+              exit 0
+            fi
+            git commit -q -m "Update rule-set $(date -u +%F)"
+            # 构建期间有人推了新提交 (比如改了 main.py) 就先 rebase 再推, 最多试 3 次
+            for i in 1 2 3; do
+              if git pull -q --rebase origin main && git push -q origin main; then
+                echo "pushed=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              sleep 15
+            done
+            echo "push failed" >&2
+            exit 1
       - name: "Purge jsDelivr cache"
         # cdn.jsdelivr.net 的分支地址默认缓存 12 小时, 清掉后客户端下次更新就能拿到新文件. 失败不影响构建
+        if: steps.commit.outputs.pushed == 'true'
         continue-on-error: true
         env:
           PURGE_FILES: "rule/ChinaMaxNoIP/ChinaMaxNoIP.srs rule/ChinaIPs/ChinaIPs.srs"
