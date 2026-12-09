@@ -12,6 +12,7 @@ on:
       - main.py
       - compile.sh
       - requirements.txt
+      - custom/**
       - .github/workflows/singbox_ruleset.yml
 
 # 定时和推送撞在一起时排队, 不要两个同时强推
@@ -83,7 +84,7 @@ jobs:
         if: steps.commit.outputs.pushed == 'true'
         continue-on-error: true
         env:
-          PURGE_FILES: "rule/ChinaMaxNoIP/ChinaMaxNoIP.srs rule/ChinaIPs/ChinaIPs.srs"
+          PURGE_FILES: "rule/ChinaMaxNoIP/ChinaMaxNoIP.srs rule/ChinaIPs/ChinaIPs.srs rule/GoogleMeet/GoogleMeet.srs"
         run: |
             # 等 GitHub 那边的新提交生效
             sleep 30

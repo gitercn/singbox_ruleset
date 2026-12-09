@@ -369,9 +369,51 @@ def write_rule_set(entry, target_dir, domain, domain_keyword, domain_suffix, ip_
     target_file = os.path.join(target_dir, f'{entry}.json')
     with open(target_file, 'w') as json_file:
         json.dump(rule_content, json_file, default=lambda obj: obj.__dict__, sort_keys=True, indent=2)
+    write_readme(entry, target_dir)
+
+
+def write_readme(entry, target_dir):
     readme_file = os.path.join(target_dir, 'README.md')
     with open(readme_file, 'w') as readme:
         readme.write(f'# {entry}\n\n#### 规则链接\n\n**Github**\nhttps://raw.githubusercontent.com/{repo}/main/rule/{entry}/{entry}.srs\n\n**CDN**\nhttps://cdn.jsdelivr.net/gh/{repo}@main/rule/{entry}/{entry}.srs')
+
+
+# ─────────────────────────── 自定义规则集 ───────────────────────────
+# 上游没有的规则集写在 custom/<名字>.json (sing-box 规则集源文件格式), 生成时复制到 rule/<名字>/,
+# 再由 compile.sh 编译成 .srs. rule/ 每次都整个重建, 直接往 rule/ 里加的文件第二天就没了.
+# 名字不能跟上游生成的规则集重名; 排除名单 (EXCLUDE) 不作用于自定义规则集, 要删条目直接改 custom/ 里的文件.
+CUSTOM_DIR = 'custom'
+
+
+def add_custom():
+    source_folder = os.path.join(current_dir, CUSTOM_DIR)
+    if not os.path.isdir(source_folder):
+        return
+    target_folder = os.path.join(current_dir, 'rule')
+    for name in sorted(os.listdir(source_folder)):
+        if not name.endswith('.json'):
+            continue
+        entry = name[:-len('.json')]
+        target_dir = os.path.join(target_folder, entry)
+        if os.path.exists(target_dir):
+            logging.critical(f'{CUSTOM_DIR}/{name}: upstream already has a rule-set named {entry!r}, rename the custom one')
+            exit(1)
+        with open(os.path.join(source_folder, name), encoding='utf-8') as file:
+            try:
+                content = json.load(file)
+            except json.JSONDecodeError as e:
+                logging.critical(f'{CUSTOM_DIR}/{name}: invalid JSON: {e}')
+                exit(1)
+        if not isinstance(content, dict) or not isinstance(content.get('version'), int) \
+                or not isinstance(content.get('rules'), list) or not content['rules']:
+            logging.critical(f'{CUSTOM_DIR}/{name}: needs an integer "version" and a non-empty "rules" list')
+            exit(1)
+        os.makedirs(target_dir)
+        with open(os.path.join(target_dir, f'{entry}.json'), 'w') as json_file:
+            json.dump(content, json_file, sort_keys=True, indent=2)
+        write_readme(entry, target_dir)
+        logging.info(f'custom rule-set {entry}: copied from {CUSTOM_DIR}/{name}')
+
 
 extra_surge_conf = {}
 def translate_extra():
@@ -438,6 +480,7 @@ def main():
     download_source_repo()
     translate_rule()
     translate_extra()
+    add_custom()
     for entry in sorted(set(EXCLUDE) - applied_excludes):
         logging.warning(f'EXCLUDE[{entry!r}]: no rule-set with this name was generated')
     post_clean()

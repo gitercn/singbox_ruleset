@@ -2,7 +2,7 @@
 
 [![Build RuleSet](https://github.com/gitercn/singbox_ruleset/actions/workflows/singbox_ruleset.yml/badge.svg)](https://github.com/gitercn/singbox_ruleset/actions/workflows/singbox_ruleset.yml)
 
-sing-box 规则集。每天把上游 [blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script) 的 Clash 规则转成 sing-box 的格式，同时生成 JSON 源文件和 `.srs` 二进制文件。fork 自 [senshinya/singbox_ruleset](https://github.com/senshinya/singbox_ruleset)，在它的基础上加了[排除名单](#排除名单)。
+sing-box 规则集。每天把上游 [blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script) 的 Clash 规则转成 sing-box 的格式，同时生成 JSON 源文件和 `.srs` 二进制文件。fork 自 [senshinya/singbox_ruleset](https://github.com/senshinya/singbox_ruleset)，在它的基础上加了[排除名单](#排除名单)和[自定义规则集](#自定义规则集)。
 
 ## 使用方法
 
@@ -24,6 +24,7 @@ sing-box 规则集。每天把上游 [blackmatrix7/ios_rule_script](https://gith
 | `ChinaMaxNoIP` | 国内域名（约 11 万条后缀 + 关键字）和国内 App 的进程名，**不含 IP** | 当 GeoSite-CN 用，DNS 规则和路由规则都能放 |
 | `ChinaIPs` | 中国大陆 IP 段 | 当 GeoIP-CN 用，只放路由规则 |
 | `ChinaMax` | `ChinaMaxNoIP` 的域名 + 一大批 IP 段（包括国内云厂商的海外机房） | 不推荐：放进 DNS 规则会让 sing-box 1.14 报 Legacy Address Filter 弃用警告，IP 段也会把部分海外服务送去直连 |
+| `GoogleMeet` | Google Meet 音视频服务器的 IP 段和 TURN 域名 `turns.goog`（[自定义](#自定义规则集)） | 只放路由规则，出站选和 Google 网站同一个分组 |
 
 两份清单的域名部分完全一样，`ChinaMax` 多出来的域名都已经被关键字覆盖。
 
@@ -119,6 +120,28 @@ EXCLUDE = {
 - **关键字影响面大**：删 `domain_keyword` 时，所有包含这个词的域名都会一起删。看构建日志里 `removed` 后面列出的条目，确认没有误伤。
 - **有些域名排除不了**：清单里有 `cn`、`wang` 这类整个顶级域的后缀，所以 `*.cn` 下的某个域名靠排除名单去不掉（日志会出现 `still matched` 警告）。这种情况在客户端加一条路由规则，放在 GeoSite-CN 前面。
 - **写错会报错**：字段名写错，构建会直接失败；规则集名写错，日志里会有 `no rule-set with this name was generated` 警告。
+
+## 自定义规则集
+
+上游没有的规则集，写成 sing-box 规则集源文件放在 `custom/<名字>.json`。生成时会复制到 `rule/<名字>/`，和上游的规则集一起编译成 `.srs`，下载地址的格式也一样。
+
+- **不要直接往 `rule/` 里加**：`rule/` 每次生成都会整个删掉重建。
+- **名字不能和上游重名**：重名的话构建会直接失败，日志里会写是哪个文件。
+- **排除名单不管自定义规则集**：要删条目，直接改 `custom/` 里的文件。
+- **推送 `custom/` 下的文件会马上触发构建**，大约 2 分钟后 `rule/` 里就有了。新加的规则集记得写进工作流的 `PURGE_FILES`，以后改了才会自动清 CDN 缓存。
+
+### GoogleMeet
+
+Google Meet 的音视频（媒体）流量，来源是 Google 的 Workspace 管理帮助 [Prepare your network for Meet meetings and live streams](https://support.google.com/a/answer/1279090) 第 3 步（2026-12-09 核对）：
+
+| 账号 | IP 段 | TURN 域名 |
+|---|---|---|
+| Google Workspace | `74.125.250.0/24`、`74.125.247.128/32`、`2001:4860:4864:5::/64`、`2001:4860:4864:4:8000::/128` | `workspace.turns.goog` |
+| 个人账号 | `142.250.82.0/24`、`2001:4860:4864:6::/64` | `meet.turns.goog` |
+
+- **为什么要单独一个规则集**：Meet 的音视频走 UDP（3478、19302～19309 端口），直接连上面这些 IP，没有域名。开 TUN 时，只按域名写的 Google 规则集（比如 MetaCubeX 的 `geosite/google`）匹配不到，这部分流量会落到兜底，和 Meet 的网页、信令走不同的出口。
+- **用法**：放在路由规则里，出站选和 Google 网站同一个分组，位置在 GeoIP-CN 后面就行。只放路由规则：里面有 IP 段，放进 DNS 规则会触发 Legacy Address Filter。
+- **以后要更新**：Google 只在上面那篇帮助文档里列出 Meet 的地址，没有机器可读的版本。机器可读的 [goog.json](https://www.gstatic.com/ipranges/goog.json) 只列 Google 的全部 IP，这些段都包含在它的 `74.125.0.0/16`、`142.250.0.0/15`、`2001:4860::/32` 里面。
 
 ## 工作流说明
 
